@@ -10,6 +10,7 @@
   "verifyEmail": true,
   "rememberMe": true,
   "emailTheme": "keycloak",
+  "accountTheme": "syncup",
   "loginTheme": "syncup",
   "smtpServer": {
     "host": "bg-mailhog",
@@ -93,6 +94,9 @@
     {
       "username": "p1",
       "enabled": true,
+      "realmRoles": [
+        "default-roles-bandguy"
+      ],
       "email": "pj1@syncup.rocks",
       "emailVerified": true,
       "firstName": "P",
@@ -108,6 +112,9 @@
     {
       "username": "p2",
       "enabled": true,
+      "realmRoles": [
+        "default-roles-bandguy"
+      ],
       "email": "pj2@syncup.rocks",
       "emailVerified": true,
       "firstName": "P",
@@ -123,6 +130,9 @@
     {
       "username": "p3",
       "enabled": true,
+      "realmRoles": [
+        "default-roles-bandguy"
+      ],
       "email": "pj3@syncup.rocks",
       "emailVerified": true,
       "firstName": "P",

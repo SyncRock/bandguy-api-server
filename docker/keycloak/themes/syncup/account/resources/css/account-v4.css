@@ -1,0 +1,195 @@
+@import url("https://fonts.googleapis.com/css2?family=Anton&family=Bungee&family=Courier+Prime:wght@400;700&family=Rye&display=swap");
+
+:root {
+  color-scheme: dark;
+  --stage-blue: #213547;
+  --stage-deep: #0b1824;
+  --stage-panel: rgba(7, 20, 31, 0.94);
+  --amber: #f59e0b;
+  --amber-bright: #ffc14a;
+  --cream: #f5f5f4;
+  --muted: #cbd5dc;
+  --line: rgba(245, 158, 11, 0.38);
+  --stage-background:
+    linear-gradient(rgba(5, 18, 29, 0.42), rgba(5, 18, 29, 0.72)),
+    url("../../../login/syncup/img/background.jpg") center / cover fixed no-repeat,
+    var(--stage-blue);
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+  background-color: var(--stage-blue);
+}
+
+body {
+  min-height: 100vh;
+  background: var(--stage-background);
+  color: var(--cream);
+  font-family: "Courier Prime", monospace;
+}
+
+.keycloak__loading-container {
+  color: var(--cream) !important;
+  background: var(--stage-background) !important;
+  font-family: "Courier Prime", monospace;
+}
+
+#loading-text {
+  color: var(--cream);
+  font-family: "Courier Prime", monospace;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.keycloak__loading-container .pf-v5-c-spinner__path {
+  stroke: var(--amber) !important;
+}
+
+.pf-v5-c-page {
+  min-height: 100vh;
+  background: var(--stage-background);
+}
+
+.pf-v5-c-masthead,
+.pf-v5-c-page__sidebar {
+  background: var(--stage-panel) !important;
+}
+
+.pf-v5-c-masthead {
+  border-bottom: 1px solid var(--line);
+}
+
+.pf-v5-c-masthead__brand::after {
+  content: "SYNCUP ROCKS  /  LIVE";
+  margin-left: 14px;
+  color: var(--amber-bright);
+  font-family: "Bungee", cursive;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+}
+
+.pf-v5-c-masthead__brand img {
+  display: none;
+}
+
+.pf-v5-c-page__sidebar {
+  border-right: 1px solid var(--line);
+}
+
+.pf-v5-c-page__main-section {
+  margin: 24px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--stage-panel) !important;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+}
+
+.pf-v5-c-title {
+  color: var(--cream);
+  font-family: "Anton", sans-serif !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.pf-v5-c-content,
+.pf-v5-c-data-list__item {
+  color: var(--cream);
+}
+
+.pf-v5-c-data-list__item,
+.pf-v5-c-card {
+  border-color: var(--line);
+  background: rgba(7, 20, 31, 0.86) !important;
+}
+
+.pf-v5-c-form-control {
+  border-color: rgba(203, 213, 220, 0.34) !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+}
+
+.pf-v5-c-form-control.pf-m-disabled {
+  background: rgba(255, 255, 255, 0.035) !important;
+}
+
+.pf-v5-c-jump-links__item.pf-m-current .pf-v5-c-jump-links__link::before {
+  border-left-color: var(--amber) !important;
+}
+
+.pf-v5-c-nav__link {
+  color: var(--muted);
+}
+
+.pf-v5-c-nav__link:hover,
+.pf-v5-c-nav__item.pf-m-current > .pf-v5-c-nav__link {
+  color: var(--amber-bright);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.pf-v5-c-button {
+  border-color: var(--line) !important;
+  color: var(--amber-bright) !important;
+  background: rgba(12, 24, 36, 0.86) !important;
+  font-family: "Bungee", cursive !important;
+  letter-spacing: 0.04em;
+}
+
+.pf-v5-c-button.pf-m-primary {
+  border-color: var(--amber) !important;
+  color: var(--stage-deep) !important;
+  background: var(--amber) !important;
+}
+
+.pf-v5-c-button:hover,
+.pf-v5-c-button:focus-visible {
+  border-color: var(--amber-bright) !important;
+  color: var(--stage-deep) !important;
+  background: var(--amber) !important;
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.24);
+}
+
+.pf-v5-c-button.pf-m-link,
+a {
+  color: var(--amber-bright);
+}
+
+input,
+select,
+textarea {
+  border-color: rgba(203, 213, 220, 0.34) !important;
+  color: var(--cream) !important;
+  background-color: rgba(255, 255, 255, 0.07) !important;
+  font-family: "Courier Prime", monospace;
+}
+
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible,
+a:focus-visible {
+  outline-color: var(--amber) !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2) !important;
+}
+
+@media (max-width: 768px) {
+  .pf-v5-c-page__main-section {
+    margin: 12px;
+  }
+
+  .pf-v5-c-masthead__brand::after {
+    margin-left: 8px;
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

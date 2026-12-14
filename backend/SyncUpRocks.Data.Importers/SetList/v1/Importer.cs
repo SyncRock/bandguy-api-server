@@ -1,10 +1,12 @@
 ﻿using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Data;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Amazon.S3.Model;
 using Microsoft.Extensions.Logging;
 using SyncUpRocks.Data.Access.Musician.Interfaces;
+using SyncUpRocks.Data.Access.Quotas;
 using SyncUpRocks.Data.Access.S3;
 using SyncUpRocks.Types;
 
@@ -82,7 +84,9 @@ public record ImportRequest(
     string ResourceType,
     long ResourceOwnerId,
     bool CreateCopyOnDuplicate,
-    CancellationToken ?CancellationToken
+    CancellationToken? CancellationToken,
+    int? MaxSetlists = null,
+    int? MaxSongs = null
 );
 
 /// <summary>
@@ -189,6 +193,10 @@ public class SetlistImporter(
         {
             return (false, null, null, $"Invalid Structure Error: {ex.Message}");
         }
+        catch (QuotaExceededException)
+        {
+            throw;
+        }
         catch(Exception ex) 
         {
             _logger.LogError(ex, "Unexpected SetListIporter Error");
@@ -287,23 +295,35 @@ public class SetlistImporter(
         var songAccess = _musicianDataAccess.Song;
         var filesetAccess = _musicianDataAccess.Fileset;
 
-        // Filter out song's already imported in Musicians list -
-        var existingNames = new HashSet<string>((await songAccess.GetSongs(request.ResourceOwnerId, false)).Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
-        var previousCount = setlist.Songs.Length;
-        setlist.Songs = [.. setlist.Songs.Where(s => !existingNames.Contains(s.Name))];
-        if (previousCount != setlist.Songs.Length)
-            _logger.LogWarning("Some songs dropped - song names already present for musician");
-        
-        if (setlist.Songs.Length == 0)
-        {
-            _logger.LogWarning("No Songs left to import after filtering");
-            throw new InvalidOperationException("All songs already added, and filtered out. Nothing to import");
-        }
-
-        var (connection, transaction) = await _musicianDataAccess.CreateTransactionConnection();
+        var (connection, transaction) = await _musicianDataAccess.CreateTransactionConnection(IsolationLevel.ReadCommitted);
 
         try
         {
+            await _musicianDataAccess.AcquireAccountQuotaLock(request.ResourceOwnerId, connection, transaction);
+
+            var existingSongs = await songAccess.GetSongs(request.ResourceOwnerId, false, connection, transaction);
+            var usage = await _musicianDataAccess.GetCurrentUsage(request.ResourceOwnerId, connection, transaction);
+            var existingNames = new HashSet<string>(existingSongs.Select(s => s.Name), StringComparer.OrdinalIgnoreCase);
+            var previousCount = setlist.Songs.Length;
+            setlist.Songs = [.. setlist.Songs.Where(s => !existingNames.Contains(s.Name))];
+            if (previousCount != setlist.Songs.Length)
+                _logger.LogWarning("Some songs dropped - song names already present for musician");
+
+            if (setlist.Songs.Length == 0)
+            {
+                _logger.LogWarning("No Songs left to import after filtering");
+                throw new InvalidOperationException("All songs already added, and filtered out. Nothing to import");
+            }
+
+            if (request.MaxSetlists is int maxSetlists)
+            {
+                if (usage.Sets >= maxSetlists)
+                    throw new QuotaExceededException($"Your tier allows up to {maxSetlists} setlists. Delete a setlist before importing another.");
+            }
+
+            if (request.MaxSongs is int maxSongs && usage.Songs + setlist.Songs.Length > maxSongs)
+                throw new QuotaExceededException($"Your tier allows up to {maxSongs} songs in your library. Remove songs from this import or delete existing songs.");
+
             List<Track> filesToUpload = [];
 
             var newSetlist = new SetlistDefinition

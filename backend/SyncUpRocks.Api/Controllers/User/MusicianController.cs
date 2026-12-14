@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using SyncUpRocks.Api.Caches;
+using SyncUpRocks.Api.Security;
+using SyncUpRocks.Data.Access.Musician.Interfaces;
 
 
 namespace SyncUpRocks.Api.Controllers.User;
@@ -14,12 +17,26 @@ namespace SyncUpRocks.Api.Controllers.User;
 [Authorize]
 [ApiController]
 [Route("api/musician")]
-public class MusicianController : ControllerBase
+public class MusicianController(
+    UserMappingCache userMappingCache,
+    IMusicianDataAccess musicianDataAccess) : ControllerBase
 {
     [HttpGet]
     public ActionResult<ApiResponseBase<string>> Get()
     {
         return new ApiResponseBase<string>(true, $"APIs for UserProfile private");
+    }
+
+    [HttpGet("usage")]
+    public async Task<ActionResult<ApiResponseBase<MusicianCurrentUsage>>> GetCurrentUsage(CancellationToken cancellationToken)
+    {
+        var principal = this.GetApiPrincipal();
+        var user = await userMappingCache.FindUserFromExternalGuid(principal.UserId, cancellationToken);
+        if (user is null)
+            return BadRequest(new ApiResponseDefault(false, "Invalid User!"));
+
+        var usage = await musicianDataAccess.GetCurrentUsage(user.Id, cancellationToken: cancellationToken);
+        return Ok(new ApiResponseBase<MusicianCurrentUsage>(true, usage));
     }
 }
 

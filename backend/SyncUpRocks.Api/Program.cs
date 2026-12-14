@@ -9,6 +9,7 @@ using SyncUpRocks.Api.Caches;
 using SyncUpRocks.Api.Controllers;
 using SyncUpRocks.Api.Security;
 using SyncUpRocks.Data.Access;
+using SyncUpRocks.Data.Access.Quotas;
 using SyncUpRocks.Data.Access.TypeHandlers;
 using SyncUpRocks.Data.Importers.SetList.v1;
 using SyncUpRocks.Types;
@@ -32,6 +33,20 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddKeyPerFile(directoryPath: "/run/secrets", optional: true);
 
 builder.Services.AddSyncUpRocksDataAccess();
+builder.Services
+    .AddOptions<TierLimitsOptions>()
+    .BindConfiguration(TierLimitsOptions.SectionName)
+    .Validate(options =>
+        options.TryGetValue(TierLimitsOptions.DefaultTierName, out var basicLimits)
+        && basicLimits is not null
+        && options.Values.All(limits =>
+            limits is not null
+            && limits.Setlists > 0
+            && limits.Songs > 0
+            && limits.ActiveJamSessions > 0
+            && limits.ClientsPerJam > 0),
+        "TierLimits must define positive limits for Basic and every configured tier.")
+    .ValidateOnStart();
 
 builder.Services.AddHybridCache();
 builder.Services.AddMemoryCache();
@@ -222,3 +237,5 @@ app.MapHealthChecks("/health-detail", new Microsoft.AspNetCore.Diagnostics.Healt
 });
 
 app.Run();
+
+public partial class Program { }

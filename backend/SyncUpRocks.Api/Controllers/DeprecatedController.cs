@@ -1,12 +1,15 @@
 ﻿using System.Collections.Concurrent;
+using System.Data;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using SyncUpRocks.Api.Caches;
 using SyncUpRocks.Api.Security;
 using SyncUpRocks.Data.Access.Musician.Interfaces;
+using SyncUpRocks.Data.Access.Quotas;
 using SyncUpRocks.Data.Access.S3;
 using SyncUpRocks.Data.Importers.SetList.v1;
 using SyncUpRocks.Types;
@@ -26,7 +29,8 @@ public class DeprecatedController(
     SongInformationCache _songInformationCache,
     IS3DataTransfer _dataTransfer,
     IS3ClientProvider _s3ClientProvider,
-    SetlistImporter _setListImporter) : ControllerBase
+    SetlistImporter _setListImporter,
+    IOptionsMonitor<TierLimitsOptions> _tierLimits) : ControllerBase
 {
     #region sets
 
@@ -129,7 +133,34 @@ public class DeprecatedController(
             CreatedAt = DateTimeOffset.UtcNow
         };
 
-        await _musicianDataAccess.Setlist.SaveSetlist(saveDto);
+        if (setlistId == null)
+        {
+            var limits = _tierLimits.CurrentValue.ForTier(User.FindFirst(TierLimitsOptions.TierClaimType)?.Value);
+            var (connection, transaction) = await _musicianDataAccess.CreateTransactionConnection(IsolationLevel.ReadCommitted);
+            try
+            {
+                await _musicianDataAccess.AcquireAccountQuotaLock(user.Id, connection, transaction);
+                var usage = await _musicianDataAccess.GetCurrentUsage(user.Id, connection, transaction);
+                if (!limits.CanCreateSetlist(usage.Sets))
+                {
+                    transaction.Rollback();
+                    return Conflict(QuotaExceeded<SetOverview>(
+                        $"Your tier allows up to {limits.Setlists} setlists. Delete a setlist before creating another."));
+                }
+
+                await _musicianDataAccess.Setlist.SaveSetlist(saveDto, connection, transaction);
+                transaction.Commit();
+            }
+            finally
+            {
+                transaction.Dispose();
+                connection.Dispose();
+            }
+        }
+        else
+        {
+            await _musicianDataAccess.Setlist.SaveSetlist(saveDto);
+        }
 
         return Ok(new ApiResponseBase<SetOverview>(true, new SetOverview(saveDto.OwnerId, saveDto.Id!.Value, saveDto.Name, saveDto.CreatedAt.ToUnixTimeMilliseconds(), [])));
     }
@@ -183,7 +214,35 @@ public class DeprecatedController(
             OwnerId = user.Id,
             Configuration = !string.IsNullOrWhiteSpace(song.Configuration) ? JsonSerializer.Deserialize<Dictionary<string, object?>>(song.Configuration) : null
         };
-        await _musicianDataAccess.Song.SaveSong(newDto);
+        if (song.Id == null)
+        {
+            var limits = _tierLimits.CurrentValue.ForTier(User.FindFirst(TierLimitsOptions.TierClaimType)?.Value);
+            var (connection, transaction) = await _musicianDataAccess.CreateTransactionConnection(IsolationLevel.ReadCommitted);
+            try
+            {
+                await _musicianDataAccess.AcquireAccountQuotaLock(user.Id, connection, transaction);
+                var usage = await _musicianDataAccess.GetCurrentUsage(user.Id, connection, transaction);
+                if (!limits.CanCreateSongs(usage.Songs, 1))
+                {
+                    transaction.Rollback();
+                    return Conflict(QuotaExceeded<SongSaveRequest>(
+                        $"Your tier allows up to {limits.Songs} songs in your library. Delete a song before creating another."));
+                }
+
+                await _musicianDataAccess.Song.SaveSong(newDto, connection, transaction);
+                transaction.Commit();
+            }
+            finally
+            {
+                transaction.Dispose();
+                connection.Dispose();
+            }
+        }
+        else
+        {
+            await _musicianDataAccess.Song.SaveSong(newDto);
+        }
+
         return Ok(new ApiResponseBase<SongSaveRequest>(true, new SongSaveRequest(
             newDto.Id,
             newDto.Name,
@@ -288,6 +347,7 @@ public class DeprecatedController(
         long Id,
         long SongId,
         long FileSetId,
+        long FileSizeBytes,
         string Name,
         string Type,
         string Format,
@@ -304,6 +364,7 @@ public class DeprecatedController(
         long CreatedAtMsUtc,
         int SetOrder,
         string? Configuration,
+        long TotalFileSizeBytes,
         Track[] Tracks
     );
 
@@ -326,6 +387,10 @@ public class DeprecatedController(
         // 1. Create a lookup for Tracks grouped by SongId for O(n) speed
         var tracksBySong = data.Tracks
             .ToLookup(t => t.SongId);
+        var fileSizeByFilesetId = data.LatestFileVersions
+            .Where(version => version.FilesetId.HasValue)
+            .GroupBy(version => version.FilesetId!.Value)
+            .ToDictionary(group => group.Key, group => group.Sum(version => version.FileSizeBytes));
 
         // 2. Project the Songs and nest their respective Tracks
         var songDtos = data.Songs
@@ -338,11 +403,14 @@ public class DeprecatedController(
                 CreatedAtMsUtc: s.CreatedAt.ToUnixTimeMilliseconds(),
                 SetOrder: s.SetOrder,
                 Configuration: s.Configuration != null ? JsonSerializer.Serialize(s.Configuration) : null,
+                TotalFileSizeBytes: tracksBySong[s.Id!.Value]
+                    .Sum(t => t.FileSetId.HasValue ? fileSizeByFilesetId.GetValueOrDefault(t.FileSetId.Value) : 0),
                 Tracks: tracksBySong[s.Id!.Value]
                     .Select(t => new Track(
                         Id: t.Id ?? 0,
                         SongId: t.SongId,
                         FileSetId: t.FileSetId ?? 0,
+                        FileSizeBytes: t.FileSetId.HasValue ? fileSizeByFilesetId.GetValueOrDefault(t.FileSetId.Value) : 0,
                         Name: t.Name,
                         Type: t.Type,
                         Format: t.Format,
@@ -374,6 +442,11 @@ public class DeprecatedController(
         // 1. Create a lookup for Tracks grouped by SongId for O(n) speed
         var tracksBySong = data.Tracks
             .ToLookup(t => t.SongId);
+        var fileSizeByFilesetId = data.LatestFileVersions
+            .Where(version => version.FilesetId.HasValue)
+            .GroupBy(version => version.FilesetId!.Value)
+            .ToDictionary(group => group.Key, group => group.Sum(version => version.FileSizeBytes));
+        var songTracks = tracksBySong[data.Song.Id!.Value];
 
         // 2. Project the Songs and nest their respective Tracks
         var songDto = new Song(
@@ -384,11 +457,14 @@ public class DeprecatedController(
                 CreatedAtMsUtc: data.Song.CreatedAt.ToUnixTimeMilliseconds(),
                 SetOrder: 0,
                 Configuration: data.Song.Configuration != null ? JsonSerializer.Serialize(data.Song.Configuration) : null,
-                Tracks: tracksBySong[data.Song.Id!.Value]
+                TotalFileSizeBytes: songTracks
+                    .Sum(t => t.FileSetId.HasValue ? fileSizeByFilesetId.GetValueOrDefault(t.FileSetId.Value) : 0),
+                Tracks: songTracks
                     .Select(t => new Track(
                         Id: t.Id ?? 0,
                         SongId: t.SongId,
                         FileSetId: t.FileSetId ?? 0,
+                        FileSizeBytes: t.FileSetId.HasValue ? fileSizeByFilesetId.GetValueOrDefault(t.FileSetId.Value) : 0,
                         Name: t.Name,
                         Type: t.Type,
                         Format: t.Format,
@@ -555,9 +631,10 @@ public class DeprecatedController(
             track.Id!.Value,
             song.Id!.Value,
             filesetVersion.FilesetId!.Value,
+            file.Length,
             track.Name,
             track.Type,
-            track.Type,
+            track.Format,
             track.CreatedAt.ToUnixTimeMilliseconds(),
             filesetVersion.VersionNumber,
             JsonSerializer.Serialize(track.Configuration))));
@@ -597,7 +674,15 @@ public class DeprecatedController(
                 await uploadStream.CopyToAsync(fileStream);
             }
 
-            var request = new ImportRequest(tempFilePath, "musician", localUser.Id, true, default);
+            var limits = _tierLimits.CurrentValue.ForTier(User.FindFirst(TierLimitsOptions.TierClaimType)?.Value);
+            var request = new ImportRequest(
+                tempFilePath,
+                "musician",
+                localUser.Id,
+                true,
+                default,
+                limits.Setlists,
+                limits.Songs);
             var result = await _setListImporter.TryLoadAsync(request);
             
             // TODO: Return ID / NAME
@@ -606,10 +691,17 @@ public class DeprecatedController(
 
             return BadRequest($"Failed: {result.failure}");
         }
+        catch (QuotaExceededException ex)
+        {
+            return Conflict(QuotaExceeded<object>(ex.Message));
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unable to import setlist");
             return StatusCode(500, "Internal server error during import.");
         }
     }
+
+    private static ApiResponseBase<T> QuotaExceeded<T>(string message) =>
+        new(false, default, message, QuotaExceededException.ErrorCode);
 }

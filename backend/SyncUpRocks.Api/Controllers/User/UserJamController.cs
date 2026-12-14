@@ -5,11 +5,13 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using SyncUpRocks.Api.Caches;
 using SyncUpRocks.Api.Security;
 using SyncUpRocks.Data.Access.Musician.Interfaces;
+using SyncUpRocks.Data.Access.Quotas;
 using SyncUpRocks.Data.Access.S3;
 using SyncUpRocks.Data.Importers.SetList.v1;
 using SyncUpRocks.Types;
@@ -30,7 +32,8 @@ public class UserJamController(
     SongInformationCache _songInformationCache,
     IS3DataTransfer _dataTransfer,
     IS3ClientProvider _s3ClientProvider,
-    SetlistImporter _setListImporter) : ControllerBase
+    SetlistImporter _setListImporter,
+    IOptionsMonitor<TierLimitsOptions> _tierLimits) : ControllerBase
 {
     public record MessageBody(
         string Type,
@@ -66,7 +69,7 @@ public class UserJamController(
     // Each channel has a queue of messages for each user. This is a simple in-memory queue for now, but will be replaced with a more robust solution in the future.
     private static ConcurrentDictionary<string, ConcurrentDictionary<string, Channel<MessageItem>>> _channelMessages = new();
 
-    public ChannelReader<MessageItem> RegisterUser(string channelIdentifier, string userId, string connectionIdentifier)
+    private static ChannelReader<MessageItem> RegisterUser(string channelIdentifier, string userId, string connectionIdentifier)
     {
         var jamConnections = _channelMessages.GetOrAdd(channelIdentifier, static _ => new ConcurrentDictionary<string, Channel<MessageItem>>());
 
@@ -87,6 +90,7 @@ public class UserJamController(
 
         if (jamConnections.TryRemove($"{userId}:{connectionIdentifier}", out var channel))
             channel.Writer.Complete();
+
     }
 
     public bool PushMessage(string channelIdentifier, string userId, string connectionIdentifier, MessageItem message)
@@ -183,6 +187,8 @@ public class UserJamController(
         string Code
     )
     {
+        public string TierName { get; set; } = TierLimitsOptions.DefaultTierName;
+        public int ClientsPerJam { get; set; }
         public string ConnectionIdentifier { get; set; } = "";
         public string Identifier { get; set; } = "";
         public Guid? HostUser { get; set; }
@@ -218,19 +224,40 @@ public class UserJamController(
         if (channel.HostUser != user.UserId && channel.Code != code)
             return BadRequest(new ApiResponseBase<JamChannelDetail>(false, null, "Invalid Code"));
 
+        if (channel.HostUser == user.UserId)
+        {
+            var tierName = User.FindFirst(TierLimitsOptions.TierClaimType)?.Value;
+            var limits = _tierLimits.CurrentValue.ForTier(tierName);
+            var userChannels = getChannelsList(user.UserId);
+
+            lock (userChannels)
+            {
+                channel.ConnectionIdentifier = connectionIdentifier;
+                channel.TierName = string.IsNullOrWhiteSpace(tierName) ? TierLimitsOptions.DefaultTierName : tierName;
+                channel.ClientsPerJam = limits.ClientsPerJam;
+            }
+        }
+
         return new ApiResponseBase<JamChannelDetail>(true, channel);
     }
 
     [HttpGet("channel/join/{channelIdentifier}/{code}/{connectionIdentifier}/events")]
     public IResult StreamNotifications(string channelIdentifier, string code, string connectionIdentifier, CancellationToken cancellationToken)
     {
-        // FUTURE: Validate channelIdentifier, code, and connectionIdentifier. For now, just stream events.
+        var user = this.GetApiPrincipal();
+        var channel = findChannelByIdentifier(channelIdentifier);
+        if (channel == null)
+            return Results.Json(new ApiResponseBase<object>(false, null, "No Channel"), statusCode: StatusCodes.Status404NotFound);
+
+        if (channel.HostUser != user.UserId && channel.Code != code)
+            return Results.Json(new ApiResponseBase<object>(false, null, "Invalid Code"), statusCode: StatusCodes.Status403Forbidden);
+
+        var userId = user.UserId.ToString();
+        var reader = RegisterUser(channelIdentifier, userId, connectionIdentifier);
 
         // Define an async stream using IAsyncEnumerable and SseItem
         async IAsyncEnumerable<SseItem<string>> ProduceEvents([EnumeratorCancellation] CancellationToken ct)
         {
-            var userId = this.GetApiPrincipal().UserId.ToString();
-            var reader = RegisterUser(channelIdentifier, userId, connectionIdentifier);
             _logger.LogInformation(
                 "SSE listener registered for user {UserId}, connection {ConnectionIdentifier}, channel {ChannelIdentifier}.",
                 userId,
@@ -296,6 +323,14 @@ public class UserJamController(
             if (existingChannel != null)
                 return BadRequest(new ApiResponseBase<JamChannelDetail>(false, null, "Channel Name Already Exists"));
 
+            var tierName = User.FindFirst(TierLimitsOptions.TierClaimType)?.Value;
+            var limits = _tierLimits.CurrentValue.ForTier(tierName);
+            if (!limits.CanCreateJamSession(userChannels.Count))
+            {
+                return Conflict(QuotaExceeded<JamChannelDetail>(
+                    $"Your tier allows {limits.ActiveJamSessions} active jam session(s) per account. End an existing jam before creating another."));
+            }
+
             var detail = new JamChannelDetail(
                 FriendlyName: create.FriendlyName,
                 Code: create.Code
@@ -304,9 +339,11 @@ public class UserJamController(
                 ConnectionIdentifier = create.ConnectionIdentifier,
                 Identifier = Guid.NewGuid().ToString(),
                 HostUser = user.UserId,
-                Timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+                Timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                TierName = string.IsNullOrWhiteSpace(tierName) ? TierLimitsOptions.DefaultTierName : tierName,
+                ClientsPerJam = limits.ClientsPerJam
             };
-            
+
             userChannels.Add(detail);
 
             return new ApiResponseBase<JamChannelDetail>(true, detail);
@@ -359,11 +396,16 @@ public class UserJamController(
                     Identifier = c.Identifier,
                     HostUser = c.HostUser, 
                     Timestamp = c.Timestamp, 
-                    HostUserName = usernameLookup[c.HostUser!.Value] 
+                    HostUserName = usernameLookup[c.HostUser!.Value],
+                    TierName = c.TierName,
+                    ClientsPerJam = c.ClientsPerJam
                 }));
             }
         }
 
         return new ApiResponseBase<JamChannelDetail[]>(true, [.. allChannels]);
     }
+
+    private static ApiResponseBase<T> QuotaExceeded<T>(string message) =>
+        new(false, default, message, QuotaExceededException.ErrorCode);
 }

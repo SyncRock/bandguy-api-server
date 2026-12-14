@@ -19,6 +19,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SyncUpRocks.Unit.Tests", "S
 		{EF402A6A-BB5F-470C-9E27-D8E01E187B79} = {EF402A6A-BB5F-470C-9E27-D8E01E187B79}
 	EndProjectSection
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SyncUpRocks.Integration.Tests", "SyncUpRocks.Integration.Tests\SyncUpRocks.Integration.Tests.csproj", "{D117C34F-1401-412F-8C45-4471B893899E}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SyncUpRocks.Types", "SyncUpRocks.Types\SyncUpRocks.Types.csproj", "{AEBB2865-DE7D-4D3C-AE7B-47D6661E91AD}"
 EndProject
 Global
@@ -43,6 +45,10 @@ Global
 		{9E63B06A-5EC5-40A3-A1E5-41B4C86AB5A2}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9E63B06A-5EC5-40A3-A1E5-41B4C86AB5A2}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9E63B06A-5EC5-40A3-A1E5-41B4C86AB5A2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D117C34F-1401-412F-8C45-4471B893899E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D117C34F-1401-412F-8C45-4471B893899E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D117C34F-1401-412F-8C45-4471B893899E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D117C34F-1401-412F-8C45-4471B893899E}.Release|Any CPU.Build.0 = Release|Any CPU
 		{AEBB2865-DE7D-4D3C-AE7B-47D6661E91AD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{AEBB2865-DE7D-4D3C-AE7B-47D6661E91AD}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{AEBB2865-DE7D-4D3C-AE7B-47D6661E91AD}.Release|Any CPU.ActiveCfg = Release|Any CPU

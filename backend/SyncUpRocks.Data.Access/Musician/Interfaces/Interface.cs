@@ -15,6 +15,8 @@ public record MusicianSongComplete(
     FilesetDefinition[] Filesets,
     FileVersionDefinition[] LatestFileVersions);
 
+public sealed record MusicianCurrentUsage(long Songs, long Sets, long Bands, decimal TotalDataMegabytes);
+
 public interface IMusicianDataAccess
 {
     /// <summary>
@@ -36,6 +38,16 @@ public interface IMusicianDataAccess
     /// Low Level Access
     /// </summary>
     public Task<(IDbConnection connection, IDbTransaction transaction)> CreateTransactionConnection();
+
+    public Task<(IDbConnection connection, IDbTransaction transaction)> CreateTransactionConnection(IsolationLevel isolationLevel);
+
+    public Task AcquireAccountQuotaLock(long ownerId, IDbConnection connection, IDbTransaction transaction);
+
+    public Task<MusicianCurrentUsage> GetCurrentUsage(
+        long ownerId,
+        IDbConnection? connection = null,
+        IDbTransaction? transaction = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Get a complete SetList - all songs, tracks, file definitions by filesetId

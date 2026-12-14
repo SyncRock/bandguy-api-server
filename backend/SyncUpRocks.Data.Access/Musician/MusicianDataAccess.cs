@@ -17,11 +17,50 @@ public class MusicianDataAccess(
     public IMusicianFilesetAccess Fileset { get; } = new MusicianFilesetAccess(_connectionMonitor);
 
     public async Task<(IDbConnection connection, IDbTransaction transaction)> CreateTransactionConnection()
+        => await CreateTransactionConnection(IsolationLevel.RepeatableRead);
+
+    public async Task<(IDbConnection connection, IDbTransaction transaction)> CreateTransactionConnection(IsolationLevel isolationLevel)
     {
         var connection = new NpgsqlConnection(_connectionMonitor.CurrentValue.BandguyDatabase);
         await connection.OpenAsync();
-        var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead);
+        var transaction = await connection.BeginTransactionAsync(isolationLevel);
         return (connection, transaction);
+    }
+
+    public async Task AcquireAccountQuotaLock(long ownerId, IDbConnection connection, IDbTransaction transaction)
+    {
+        await connection.ExecuteAsync(
+            "SELECT pg_advisory_xact_lock(@OwnerId)",
+            new { OwnerId = ownerId },
+            transaction);
+    }
+
+    public async Task<MusicianCurrentUsage> GetCurrentUsage(
+        long ownerId,
+        IDbConnection? connection = null,
+        IDbTransaction? transaction = null,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = @"
+            SELECT
+                (SELECT COUNT(*) FROM musician.songs WHERE musician_id = @OwnerId AND in_trash = FALSE) AS Songs,
+                (SELECT COUNT(*) FROM musician.setlists WHERE musician_id = @OwnerId) AS Sets,
+                0::BIGINT AS Bands,
+                0::NUMERIC AS TotalDataMegabytes;
+        ";
+
+        var command = new CommandDefinition(
+            sql,
+            new { OwnerId = ownerId },
+            transaction,
+            cancellationToken: cancellationToken);
+
+        if (connection is not null)
+            return await connection.QuerySingleAsync<MusicianCurrentUsage>(command);
+
+        using var ownedConnection = new NpgsqlConnection(_connectionMonitor.CurrentValue.BandguyDatabase);
+        await ownedConnection.OpenAsync(cancellationToken);
+        return await ownedConnection.QuerySingleAsync<MusicianCurrentUsage>(command);
     }
 
     public async Task<MusicianSetlistComplete?> GetSetlistComplete(long setlistId)

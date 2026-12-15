@@ -1,0 +1,30 @@
+@baseUrl = http://localhost:9001/api/legacy
+@token = replace-with-access-token
+@songId = 1
+@trackId = 1
+
+### Create a song-level Marker/Cue track
+POST {{baseUrl}}/user/songs/tracks/create
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "songId": {{songId}},
+  "name": "Cues",
+  "type": "Global",
+  "format": "MarkerCue",
+  "createdAtMsUtc": 1765670400000,
+  "configuration": "{\"schemaVersion\":1,\"markers\":[{\"id\":\"intro\",\"timeMs\":0,\"name\":\"Intro\",\"color\":\"#3366CC\"}]}"
+}
+
+### Update its marker list
+PUT {{baseUrl}}/user/songs/{{songId}}/tracks/{{trackId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Cues",
+  "type": "Global",
+  "format": "MarkerCue",
+  "configuration": "{\"schemaVersion\":1,\"markers\":[{\"id\":\"intro\",\"timeMs\":0,\"name\":\"Intro\",\"color\":\"#3366CC\"},{\"id\":\"chorus\",\"timeMs\":30000,\"name\":\"Chorus\",\"color\":\"#CC6633\"}]}"
+}

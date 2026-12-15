@@ -205,6 +205,41 @@ public class DeprecatedController(
         if (user == null)
             return BadRequest(new ApiResponseDefault(false, "Invalid User!"));
 
+        if (song.Id is long existingSongId)
+        {
+            var existingSong = await _musicianDataAccess.Song.GetSong(existingSongId);
+            if (existingSong == null)
+                return NotFound(new ApiResponseDefault(false, $"No song found with id='{existingSongId}'"));
+            if (existingSong.OwnerId != user.Id)
+                return Unauthorized(new ApiResponseDefault(false, "Cannot edit another user's song."));
+
+            if (song.DurationMilliseconds < existingSong.DurationMilliseconds)
+            {
+                var existingCompleteSong = await _musicianDataAccess.GetSongComplete(existingSongId);
+                var markerCueTrack = existingCompleteSong?.Tracks.FirstOrDefault(track =>
+                    MarkerCueTrackContract.HasMarkerCueFormat(track.Format));
+                if (markerCueTrack != null)
+                {
+                    var markerConfiguration = markerCueTrack.Configuration is null
+                        ? null
+                        : JsonSerializer.Serialize(markerCueTrack.Configuration);
+                    if (!MarkerCueTrackContract.TryParseConfiguration(
+                            markerConfiguration,
+                            existingSong.DurationMilliseconds,
+                            out var markerDocument,
+                            out var markerError))
+                    {
+                        return Conflict(new ApiResponseDefault(false, $"Cannot change song duration while its Marker/Cue data is invalid: {markerError}"));
+                    }
+
+                    if (markerDocument!.Markers!.Any(marker => marker.TimeMs > song.DurationMilliseconds))
+                    {
+                        return Conflict(new ApiResponseDefault(false, "Song duration cannot be shortened past an existing marker."));
+                    }
+                }
+            }
+        }
+
         var newDto = new SongDefinition
         {
             Id = song.Id,
@@ -282,6 +317,21 @@ public class DeprecatedController(
         if (song.OwnerId != user.Id)
             return BadRequest(new ApiResponseDefault(false, "Invalid User!"));
 
+        if (MarkerCueTrackContract.HasMarkerCueFormat(track.Format))
+        {
+            if (!MarkerCueTrackContract.IsMarkerCueTrack(track.Type, track.Format))
+                return BadRequest(new ApiResponseDefault(false, "Marker/Cue tracks require type 'Global' and format 'MarkerCue'."));
+
+            if (!MarkerCueTrackContract.TryParseConfiguration(
+                    track.Configuration,
+                    song.DurationMilliseconds,
+                    out _,
+                    out var markerError))
+            {
+                return BadRequest(new ApiResponseDefault(false, markerError));
+            }
+        }
+
         var newDto = new TrackDefinition
         {
             SongId = track.SongId,
@@ -292,7 +342,83 @@ public class DeprecatedController(
             Configuration = !string.IsNullOrWhiteSpace(track.Configuration) ? JsonSerializer.Deserialize<Dictionary<string, object?>>(track.Configuration) : null
         };
         await _musicianDataAccess.Song.SaveSongTrack(newDto);
+
         return Ok(new ApiResponseBase<TrackCreateResponse>(true, new TrackCreateResponse(newDto.Id!.Value, newDto.Name)));
+    }
+
+    public record TrackUpdateRequest(
+        string Name,
+        string Type,
+        string Format,
+        string? Configuration
+    );
+
+    [HttpPut("user/songs/{songId}/tracks/{trackId}")]
+    public async Task<ActionResult<ApiResponseBase<Track>>> SaveTrack(
+        long songId,
+        long trackId,
+        [FromBody] TrackUpdateRequest track)
+    {
+        var currentuser = this.GetApiPrincipal();
+        var user = await _userMappingCache.FindUserFromExternalGuid(currentuser.UserId);
+        if (user == null)
+            return BadRequest(new ApiResponseDefault(false, "Invalid User!"));
+
+        var (song, existingTrack) = await _musicianDataAccess.Song.GetSongAndTrack(songId, trackId);
+        if (song == null || song.InTrash)
+            return NotFound(new ApiResponseDefault(false, $"No song found with id='{songId}'"));
+        if (song.OwnerId != user.Id)
+            return Unauthorized(new ApiResponseDefault(false, "Cannot edit another user's song."));
+        if (existingTrack == null)
+            return NotFound(new ApiResponseDefault(false, $"No track found with id='{trackId}'"));
+
+        if (MarkerCueTrackContract.HasMarkerCueFormat(track.Format)
+            || MarkerCueTrackContract.IsMarkerCueTrack(existingTrack.Type, existingTrack.Format))
+        {
+            if (!MarkerCueTrackContract.IsMarkerCueTrack(track.Type, track.Format))
+                return BadRequest(new ApiResponseDefault(false, "Marker/Cue tracks require type 'Global' and format 'MarkerCue'."));
+            if (existingTrack.FileSetId.HasValue)
+                return BadRequest(new ApiResponseDefault(false, "Marker/Cue tracks cannot contain uploaded file data."));
+            if (!MarkerCueTrackContract.TryParseConfiguration(
+                    track.Configuration,
+                    song.DurationMilliseconds,
+                    out _,
+                    out var markerError))
+            {
+                return BadRequest(new ApiResponseDefault(false, markerError));
+            }
+        }
+
+        existingTrack.Name = track.Name;
+        existingTrack.Type = track.Type;
+        existingTrack.Format = track.Format;
+        existingTrack.Configuration = !string.IsNullOrWhiteSpace(track.Configuration)
+            ? JsonSerializer.Deserialize<Dictionary<string, object?>>(track.Configuration)
+            : null;
+
+        await _musicianDataAccess.Song.SaveSongTrack(existingTrack);
+
+        var fileSizeBytes = 0L;
+        if (existingTrack.FileSetId.HasValue)
+        {
+            var completeSong = await _musicianDataAccess.GetSongComplete(songId);
+            fileSizeBytes = completeSong?.LatestFileVersions
+                .Where(version => version.FilesetId == existingTrack.FileSetId)
+                .Sum(version => version.FileSizeBytes) ?? 0;
+        }
+
+        return Ok(new ApiResponseBase<Track>(true, new Track(
+            existingTrack.Id!.Value,
+            existingTrack.SongId,
+            existingTrack.FileSetId ?? 0,
+            fileSizeBytes,
+            existingTrack.Name,
+            existingTrack.Type,
+            existingTrack.Format,
+            existingTrack.CreatedAt.ToUnixTimeMilliseconds(),
+            existingTrack.VersionNumber,
+            existingTrack.Configuration is not null ? JsonSerializer.Serialize(existingTrack.Configuration) : null
+        )));
     }
 
     [HttpDelete("user/songs/{songId}/tracks/{trackId}/delete")]
@@ -564,6 +690,9 @@ public class DeprecatedController(
 
         if (song.OwnerId != localUser.Id)
             return BadRequest(new ApiResponseDefault(false, "Invalid Owner"));
+
+        if (MarkerCueTrackContract.HasMarkerCueFormat(track.Format))
+            return BadRequest(new ApiResponseDefault(false, "Marker/Cue tracks cannot contain uploaded file data."));
 
         // TODO: Read through stream, ensuring content looks legit - line counts, start of line data, line length, etc
 

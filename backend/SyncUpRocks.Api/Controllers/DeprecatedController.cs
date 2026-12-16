@@ -208,36 +208,8 @@ public class DeprecatedController(
         if (song.Id is long existingSongId)
         {
             var existingSong = await _musicianDataAccess.Song.GetSong(existingSongId);
-            if (existingSong == null)
+            if (existingSong == null || existingSong.OwnerId != user.Id)
                 return NotFound(new ApiResponseDefault(false, $"No song found with id='{existingSongId}'"));
-            if (existingSong.OwnerId != user.Id)
-                return Unauthorized(new ApiResponseDefault(false, "Cannot edit another user's song."));
-
-            if (song.DurationMilliseconds < existingSong.DurationMilliseconds)
-            {
-                var existingCompleteSong = await _musicianDataAccess.GetSongComplete(existingSongId);
-                var markerCueTrack = existingCompleteSong?.Tracks.FirstOrDefault(track =>
-                    MarkerCueTrackContract.HasMarkerCueFormat(track.Format));
-                if (markerCueTrack != null)
-                {
-                    var markerConfiguration = markerCueTrack.Configuration is null
-                        ? null
-                        : JsonSerializer.Serialize(markerCueTrack.Configuration);
-                    if (!MarkerCueTrackContract.TryParseConfiguration(
-                            markerConfiguration,
-                            existingSong.DurationMilliseconds,
-                            out var markerDocument,
-                            out var markerError))
-                    {
-                        return Conflict(new ApiResponseDefault(false, $"Cannot change song duration while its Marker/Cue data is invalid: {markerError}"));
-                    }
-
-                    if (markerDocument!.Markers!.Any(marker => marker.TimeMs > song.DurationMilliseconds))
-                    {
-                        return Conflict(new ApiResponseDefault(false, "Song duration cannot be shortened past an existing marker."));
-                    }
-                }
-            }
         }
 
         var newDto = new SongDefinition
@@ -249,6 +221,7 @@ public class DeprecatedController(
             OwnerId = user.Id,
             Configuration = !string.IsNullOrWhiteSpace(song.Configuration) ? JsonSerializer.Deserialize<Dictionary<string, object?>>(song.Configuration) : null
         };
+
         if (song.Id == null)
         {
             var limits = _tierLimits.CurrentValue.ForTier(User.FindFirst(TierLimitsOptions.TierClaimType)?.Value);
@@ -317,21 +290,6 @@ public class DeprecatedController(
         if (song.OwnerId != user.Id)
             return BadRequest(new ApiResponseDefault(false, "Invalid User!"));
 
-        if (MarkerCueTrackContract.HasMarkerCueFormat(track.Format))
-        {
-            if (!MarkerCueTrackContract.IsMarkerCueTrack(track.Type, track.Format))
-                return BadRequest(new ApiResponseDefault(false, "Marker/Cue tracks require type 'Global' and format 'MarkerCue'."));
-
-            if (!MarkerCueTrackContract.TryParseConfiguration(
-                    track.Configuration,
-                    song.DurationMilliseconds,
-                    out _,
-                    out var markerError))
-            {
-                return BadRequest(new ApiResponseDefault(false, markerError));
-            }
-        }
-
         var newDto = new TrackDefinition
         {
             SongId = track.SongId,
@@ -371,23 +329,6 @@ public class DeprecatedController(
             return Unauthorized(new ApiResponseDefault(false, "Cannot edit another user's song."));
         if (existingTrack == null)
             return NotFound(new ApiResponseDefault(false, $"No track found with id='{trackId}'"));
-
-        if (MarkerCueTrackContract.HasMarkerCueFormat(track.Format)
-            || MarkerCueTrackContract.IsMarkerCueTrack(existingTrack.Type, existingTrack.Format))
-        {
-            if (!MarkerCueTrackContract.IsMarkerCueTrack(track.Type, track.Format))
-                return BadRequest(new ApiResponseDefault(false, "Marker/Cue tracks require type 'Global' and format 'MarkerCue'."));
-            if (existingTrack.FileSetId.HasValue)
-                return BadRequest(new ApiResponseDefault(false, "Marker/Cue tracks cannot contain uploaded file data."));
-            if (!MarkerCueTrackContract.TryParseConfiguration(
-                    track.Configuration,
-                    song.DurationMilliseconds,
-                    out _,
-                    out var markerError))
-            {
-                return BadRequest(new ApiResponseDefault(false, markerError));
-            }
-        }
 
         existingTrack.Name = track.Name;
         existingTrack.Type = track.Type;
@@ -690,9 +631,6 @@ public class DeprecatedController(
 
         if (song.OwnerId != localUser.Id)
             return BadRequest(new ApiResponseDefault(false, "Invalid Owner"));
-
-        if (MarkerCueTrackContract.HasMarkerCueFormat(track.Format))
-            return BadRequest(new ApiResponseDefault(false, "Marker/Cue tracks cannot contain uploaded file data."));
 
         // TODO: Read through stream, ensuring content looks legit - line counts, start of line data, line length, etc
 

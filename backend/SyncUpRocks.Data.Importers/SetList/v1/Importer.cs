@@ -365,6 +365,7 @@ public class SetlistImporter(
 
                     await filesetAccess.SaveFileset(filesetDefinition, connection, transaction);
 
+                    // TODO: Ensure we support all valid file types - let's not assume text.
                     var filesetVersionDefinition = new FileVersionDefinition
                     {
                         // At this point - we have not yet uploaded to Storage Layer. For now, write -- indicating imcomplete data.

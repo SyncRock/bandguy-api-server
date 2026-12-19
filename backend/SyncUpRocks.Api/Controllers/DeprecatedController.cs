@@ -114,6 +114,7 @@ public class DeprecatedController(
     /// </summary>
     /// <returns></returns>
     [HttpPost("user/sets/save")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     public async Task<ActionResult<ApiResponseBase<SetOverview>>> SaveSetlist(long? setlistId, string setlistName)
     {
         var currentuser = this.GetApiPrincipal();
@@ -166,6 +167,7 @@ public class DeprecatedController(
     }
 
     [HttpDelete("user/sets/delete/{setlistId}")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     public async Task<ActionResult<ApiResponseBase<SetOverview[]>>> DeleteSetlist(long setlistId)
     {
         var currentuser = this.GetApiPrincipal();
@@ -178,6 +180,7 @@ public class DeprecatedController(
     }
 
     [HttpDelete("user/songs/delete/{songId}")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     public async Task<ActionResult<ApiResponseBase<ApiResponseDefault>>> DeleteSong(long songId)
     {
         var currentuser = this.GetApiPrincipal();
@@ -198,6 +201,7 @@ public class DeprecatedController(
     );
 
     [HttpPost("user/songs/save")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     public async Task<ActionResult<ApiResponseBase<SongSaveRequest>>> SaveSong([FromBody] SongSaveRequest song)
     {
         var currentuser = this.GetApiPrincipal();
@@ -276,6 +280,7 @@ public class DeprecatedController(
     );
 
     [HttpPost("user/songs/tracks/create")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     public async Task<ActionResult<ApiResponseBase<TrackCreateResponse>>> CreateTrack([FromBody] TrackCreateRequest track)
     {
         var currentuser = this.GetApiPrincipal();
@@ -312,6 +317,7 @@ public class DeprecatedController(
     );
 
     [HttpPut("user/songs/{songId}/tracks/{trackId}")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     public async Task<ActionResult<ApiResponseBase<Track>>> SaveTrack(
         long songId,
         long trackId,
@@ -363,6 +369,7 @@ public class DeprecatedController(
     }
 
     [HttpDelete("user/songs/{songId}/tracks/{trackId}/delete")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     public async Task<ActionResult<ApiResponseBase<ApiResponseDefault>>> DeleteSong(long songId, long trackId)
     {
         var currentuser = this.GetApiPrincipal();
@@ -375,6 +382,7 @@ public class DeprecatedController(
     }
 
     [HttpPost("user/sets/overview/save/")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     public async Task<ActionResult<ApiResponseBase<ApiResponseDefault>>> SaveSetlistSongs(long setlistId, [FromBody] SetSongOverview[] songs)
     {
         var currentuser = this.GetApiPrincipal();
@@ -583,6 +591,7 @@ public class DeprecatedController(
     IReadOnlyList<string> SupportedContentTypes = [ "application/text", "application/lrc", "text/plain", "application/octet-stream"];
 
     [HttpPost("user/songs/{songId}/tracks/{trackId}/fileset/new")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     [EnableRateLimiting("upload_limit")]
     [RequestSizeLimit(15000)]
     public async Task<ActionResult<ApiResponseBase<Track>>> UserNewFilesetData(IFormFile file, long songId, long trackId)
@@ -708,6 +717,7 @@ public class DeprecatedController(
     }
 
     [HttpPost("user/setslist/import")]
+    [Authorize(Policy = AuthPolicies.EditSongs)]
     [EnableRateLimiting("upload_limit")]
     [RequestSizeLimit(100 * 1024)]
     public async Task<IActionResult> UserImportSetlist(IFormFile file)

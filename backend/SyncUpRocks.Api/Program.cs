@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Threading.RateLimiting;
 using Amazon.S3;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using StackExchange.Redis;
 using SyncUpRocks.Api.Caches;
@@ -121,6 +122,14 @@ builder.Services.AddRateLimiter(options =>
 });
 
 builder.ConfigureAuthentication();
+
+// Mixing Room editing (save/update/delete/upload) requires the mixing-station realm role
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(AuthPolicies.EditSongs, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim("roles", AuthPolicies.MixingStationRole));
+});
 
 var app = builder.Build();
 

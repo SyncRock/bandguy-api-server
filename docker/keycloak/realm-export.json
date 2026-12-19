@@ -90,12 +90,23 @@
   ],
   "browserFlow": "Magic Link Browser Flow",
   "registrationFlow": "registration",
+  "roles": {
+    "realm": [
+      {
+        "name": "mixing-station",
+        "description": "Grants access to the Mixing Room (songs, tracks, setlists).",
+        "composite": false,
+        "clientRole": false
+      }
+    ]
+  },
   "users": [
     {
       "username": "p1",
       "enabled": true,
       "realmRoles": [
-        "default-roles-bandguy"
+        "default-roles-bandguy",
+        "mixing-station"
       ],
       "email": "pj1@syncup.rocks",
       "emailVerified": true,
@@ -156,7 +167,23 @@
         "https://www.keycloak.org/*"
       ],
       "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": true
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String"
+          }
+        }
+      ]
     }
   ],
   "identityProviders": [

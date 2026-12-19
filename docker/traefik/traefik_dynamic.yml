@@ -2,7 +2,7 @@ http:
   routers:
     keycloak-router:
       # Capture all Keycloak-specific paths
-      rule: "Host(`syncup.local`) && (PathPrefix(`/realms`) || PathPrefix(`/resources`))"
+      rule: "Host(`syncup.local`) && (PathPrefix(`/realms`) || PathPrefix(`/resources`) || PathPrefix(`/admin`))"
       service: keycloak-service
       priority: 120
       entryPoints:
